@@ -46,6 +46,7 @@
 --                       file, caller function (name and file), flow, content hash and deployment
 --   function_counters   code.function.calls and code.function.errors by the same and error type
 -- endpoints and functions hold every service, flow and function seen in 180 days, for the dashboard selectors.
+-- deployments and function_versions hold every deployment (365 days) and function version (180 days).
 -- endpoint_durations and function_durations also keep every other attribute the SDK sends (a new one needs no
 -- migration), as long as the rest of their row: attributes holds up to 1000 values per attribute, attribute_counts the
 -- runs (calls) per 'attribute=value', keyed by sipHash64('attribute=value') % 100000 so a row holds at most 100000
@@ -736,6 +737,53 @@ SETTINGS non_replicated_deduplication_window = 10000,
     replicated_deduplication_window = 10000
 COMMENT 'Every function seen in the last 180 days, one row per env, service, flow and function once merged, for the dashboard selectors. Read with max(last_seen). Filled by functions_mv.';
 
+-- Deployments and function versions, like Hud's Deployments and FunctionVersions: one row per deployment or version
+-- once merged, kept past the 90 days of the hourly tables. AggregatingMergeTree like endpoints and functions: read
+-- with min(first_seen), max(last_seen) (and argMinMerge(first_deployment)) grouped by the key.
+-- A deployment is the resource attribute deployment.id, which the SDK doesn't set from HUD_DEPLOYMENT_ID: the app sets
+-- it in OTEL_RESOURCE_ATTRIBUTES (deployment.id=<commit sha>). Sessions without one have no deployment row, and their
+-- function versions have first_deployment ''.
+-- A function version is its hud.function.content_hash, the CRC32 of its source, the hash Hud's function versions
+-- have. Only called functions send metrics, so a version is first seen at its first call, not when it was declared.
+
+CREATE TABLE IF NOT EXISTS ${DATABASE}.deployments
+(
+    env LowCardinality(String) COMMENT 'Resource attribute deployment.environment.name',
+    service LowCardinality(String) COMMENT 'Resource attribute service.name',
+    deployment String COMMENT 'Resource attribute deployment.id, usually the commit SHA',
+    first_seen SimpleAggregateFunction(min, DateTime)
+        COMMENT 'Start of the earliest session of the deployment (process.uptime time minus its value), second precision',
+    last_seen SimpleAggregateFunction(max, DateTime)
+        COMMENT 'Latest process.uptime point of any session of the deployment, second precision'
+)
+ENGINE = AggregatingMergeTree
+ORDER BY (env, service, deployment)
+TTL last_seen + toIntervalDay(365)
+SETTINGS non_replicated_deduplication_window = 10000,
+    replicated_deduplication_window = 10000
+COMMENT 'Every deployment (deployment.id) of a service seen in the last 365 days, one row per env, service and deployment once merged: when its first session started and when it last reported. Read with min(first_seen) and max(last_seen). Filled by deployments_mv.';
+
+CREATE TABLE IF NOT EXISTS ${DATABASE}.function_versions
+(
+    env LowCardinality(String) COMMENT 'Resource attribute deployment.environment.name',
+    service LowCardinality(String) COMMENT 'Resource attribute service.name',
+    function String COMMENT 'code.function.name: the function',
+    file LowCardinality(String) COMMENT 'code.file.path: source file of the function',
+    content_hash String COMMENT 'hud.function.content_hash: CRC32 of the function source, the version',
+    first_seen SimpleAggregateFunction(min, DateTime)
+        COMMENT 'Earliest code.function.calls point of the version (end of its export interval), second precision',
+    last_seen SimpleAggregateFunction(max, DateTime)
+        COMMENT 'Latest code.function.calls point of the version, second precision',
+    first_deployment AggregateFunction(argMin, String, DateTime)
+        COMMENT 'State of the deployment.id of the earliest call: the deployment that introduced the version, empty when it had none (read with argMinMerge)'
+)
+ENGINE = AggregatingMergeTree
+ORDER BY (env, service, function, file, content_hash)
+TTL last_seen + toIntervalDay(180)
+SETTINGS non_replicated_deduplication_window = 10000,
+    replicated_deduplication_window = 10000
+COMMENT 'Every function version (content hash, per function and file) seen in the last 180 days, one row per env, service, function, file and content hash once merged: its first and last call and the deployment of its first call. Read with min(first_seen), max(last_seen) and argMinMerge(first_deployment). Filled by function_versions_mv.';
+
 -- Fine tables, from the otel_metrics_* tables. bucket_keys are a histogram point's bucket indexes on scale 2, other its
 -- other attributes (the duration views keep them, one per run or call).
 
@@ -885,6 +933,28 @@ FROM ${DATABASE}.otel_metrics_sum
 WHERE MetricName = 'code.function.calls'
 GROUP BY env, service, flow, function
 COMMENT 'Writes every function and flow that sends code.function.calls (otel_metrics_sum) to functions.';
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS ${DATABASE}.deployments_mv TO ${DATABASE}.deployments
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT ResourceAttributes['deployment.environment.name'] AS env, ServiceName AS service,
+    ResourceAttributes['deployment.id'] AS deployment,
+    min(TimeUnix - toUInt32(Value)) AS first_seen, max(TimeUnix) AS last_seen
+FROM ${DATABASE}.otel_metrics_gauge
+WHERE MetricName = 'process.uptime' AND deployment != ''
+GROUP BY env, service, deployment
+COMMENT 'Writes every deployment that sends process.uptime (otel_metrics_gauge) to deployments, with its session start (time minus uptime).';
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS ${DATABASE}.function_versions_mv TO ${DATABASE}.function_versions
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT ResourceAttributes['deployment.environment.name'] AS env, ServiceName AS service,
+    Attributes['code.function.name'] AS function, Attributes['code.file.path'] AS file,
+    Attributes['hud.function.content_hash'] AS content_hash,
+    min(TimeUnix) AS first_seen, max(TimeUnix) AS last_seen,
+    argMinState(ResourceAttributes['deployment.id'], TimeUnix) AS first_deployment
+FROM ${DATABASE}.otel_metrics_sum
+WHERE MetricName = 'code.function.calls' AND content_hash != ''
+GROUP BY env, service, function, file, content_hash
+COMMENT 'Writes every function version that sends code.function.calls (otel_metrics_sum) to function_versions, with the deployment of its earliest call.';
 
 -- Hourly tables: each fine-table insert rolls up into its family's _metrics_1h table, and endpoint and function tables
 -- also into their _metrics_lean_1h table. A view's unlisted columns get their defaults ('', 0, empty maps and states).
