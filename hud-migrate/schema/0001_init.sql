@@ -8,8 +8,8 @@ CREATE DATABASE IF NOT EXISTS ${DATABASE};
 -- reads it as a log source, with its __hdx_materialized_* columns under plain names and HUD's forensic attributes
 -- added, so queries filter and join (endpoints on env, service and flow) without reading the attribute maps. The
 -- bloom-filter variant runs on every server version; ClickStack's text-index variant (26.2+) would be a new table.
--- Sort key: env and EventName (few values, every forensic query filters on them) before the 5-minute bucket, then the
--- service and flow the dashboards filter on. Columns, sort key and HUD_LOGS_TTL_DAYS only apply when the table is
+-- Sort key: env (few values, every forensic query filters on it) before the 5-minute bucket, then the service and
+-- flow the dashboards filter on. Columns, sort key and HUD_LOGS_TTL_DAYS only apply when the table is
 -- created.
 CREATE TABLE IF NOT EXISTS ${DATABASE}.otel_logs
 (
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS ${DATABASE}.otel_logs
 )
 ENGINE = MergeTree
 PARTITION BY toDate(Timestamp)
-ORDER BY (env, EventName, toStartOfFiveMinutes(Timestamp), ServiceName, flow, Timestamp)
+ORDER BY (env, toStartOfFiveMinutes(Timestamp), ServiceName, flow, Timestamp)
 TTL toDateTime(Timestamp) + toIntervalDay(${HUD_LOGS_TTL_DAYS:-30})
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, enable_block_number_column = 1, enable_block_offset_column = 1
 COMMENT 'OTLP log records the collector exports, one row per record, in the ClickStack layout HyperDX reads. Holds the SDK forensics (EventName hud.forensic: error, duration and baseline investigations) and any other logs sent. Daily parts, kept HUD_LOGS_TTL_DAYS (default 30).';

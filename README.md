@@ -156,8 +156,8 @@ Without it `deployment` is empty, `deployments` has no row and `function_version
 
 `otel_logs` (`0001_init.sql`) also keeps the forensics' keys as columns: `env`, `deployment`, `flow`
 (`code.flow.name`), `forensic_type` and `fingerprint`, so a query filters or joins on them (e.g. with `endpoints` on
-env, service and flow) without reading the attribute maps. It is sorted by `(env, EventName, 5-minute bucket,
-ServiceName, flow, Timestamp)`. ClickStack's `__hdx_materialized_*` columns are there under plain names too
+env, service and flow) without reading the attribute maps. It is sorted by `(env, 5-minute bucket, ServiceName,
+flow, Timestamp)`. ClickStack's `__hdx_materialized_*` columns are there under plain names too
 (`k8s_pod_name`, `session_id`, ...).
 
 Each fine table is filled by one view over one `otel_metrics_*` table: the exporter inserts sums, histograms and
