@@ -144,13 +144,13 @@ pids=(); for _ in 1 2 3 4; do migrate up & pids+=($!); done
 for p in "${pids[@]}"; do wait "$p"; done
 tables=$(curl -s -u default:admin-pass localhost:18123 \
   --data-binary "SELECT groupArray(name) FROM (SELECT name FROM system.tables WHERE database = '$DB' AND name NOT LIKE '.inner%' ORDER BY name)")
-want="['endpoint_counters','endpoint_counters_mv','endpoint_durations','endpoint_durations_mv','endpoint_metrics_1h',\
+want="['deployments','deployments_mv','endpoint_counters','endpoint_counters_mv','endpoint_durations','endpoint_durations_mv','endpoint_metrics_1h',\
 'endpoint_metrics_1h_from_counters_mv','endpoint_metrics_1h_from_durations_mv','endpoint_metrics_lean_1h',\
 'endpoint_metrics_lean_1h_from_counters_mv','endpoint_metrics_lean_1h_from_durations_mv','endpoint_metrics_union','endpoints',\
 'endpoints_from_durations_mv','endpoints_from_process_mv','function_counters','function_counters_mv',\
 'function_durations','function_durations_mv','function_metrics_1h','function_metrics_1h_from_counters_mv',\
 'function_metrics_1h_from_durations_mv','function_metrics_lean_1h','function_metrics_lean_1h_from_counters_mv',\
-'function_metrics_lean_1h_from_durations_mv','functions','functions_mv','otel_logs',\
+'function_metrics_lean_1h_from_durations_mv','function_versions','function_versions_mv','functions','functions_mv','otel_logs',\
 'otel_metrics_exponential_histogram','otel_metrics_gauge','otel_metrics_histogram','otel_metrics_sum',\
 'otel_metrics_summary','process_metrics','process_metrics_1h','process_metrics_1h_mv','process_metrics_mv']"
 [ "$tables" = "$want" ] || { echo "FAIL: $DB has $tables after up, want $want"; exit 1; }
@@ -246,7 +246,9 @@ curl -sf -X POST localhost:14319/v1/metrics -H 'Content-Type: application/json' 
 EOF
 curl -sf -X POST localhost:14319/v1/logs -H 'Content-Type: application/json' -d @- >/dev/null <<EOF
 {"resourceLogs":[{"resource":$RESOURCE,"scopeLogs":[{"logRecords":[
-  {"timeUnixNano":"$((BASE * 1000000000))","eventName":"hud.forensic","severityText":"ERROR","body":{"stringValue":"{}"}}]}]}]}
+  {"timeUnixNano":"$((BASE * 1000000000))","eventName":"hud.forensic","severityText":"ERROR","body":{"stringValue":"{}"},
+   "attributes":[{"key":"code.flow.name","value":{"stringValue":"http|/x|get"}},{"key":"hud.forensic.type","value":{"stringValue":"error"}},
+   {"key":"issue.fingerprint","value":{"stringValue":"fp"}}]}]}]}]}
 EOF
 
 # As the admin: the setup creates no read user.
@@ -297,11 +299,14 @@ poll sql smoke-clickstack \
   "SELECT toString((sum(calls), sum(issues), sumIf(issues, end_reason = 'http.server_timeout'))) FROM $DB.endpoint_metrics_union WHERE service = 'smoke' AND flow = 'http|/x|get' AND method = 'GET' AND route = '/x'=(10,4,2)" \
   "SELECT groupArray(flow) FROM (SELECT DISTINCT flow FROM $DB.endpoints WHERE service = 'smoke' ORDER BY flow)=['','http|/x|get','kafka|q|c']" \
   "SELECT groupArray(flow || '/' || function) FROM (SELECT DISTINCT flow, function FROM $DB.functions WHERE service = 'smoke' ORDER BY ALL)=['http|/x|get/f']" \
+  "SELECT toString((toUnixTimestamp(min(first_seen)), toUnixTimestamp(max(last_seen)))) FROM $DB.deployments WHERE service = 'smoke' AND env = 'smoke-env' AND deployment = 'd1'=($((BASE - 39)),$((BASE + 3)))" \
+  "SELECT (toUnixTimestamp(min(first_seen)), toUnixTimestamp(max(last_seen)), argMinMerge(first_deployment)) FROM $DB.function_versions WHERE service = 'smoke' AND function = 'f' AND content_hash = 'h1'=($((BASE + 2)),$((BASE + 3)),'d1')" \
+  "SELECT count() FROM $DB.function_versions WHERE content_hash = ''=0" \
   "SELECT toString((count(), sum(messages), toUnixTimestamp(min(t)))) FROM $DB.endpoint_counters WHERE service = 'smoke-delta'=(1,9,$((H + 30)))" \
   "SELECT toString((count(), sum(calls), toUnixTimestamp(min(t)))) FROM $DB.function_counters WHERE service = 'smoke-delta'=(1,9,$((H + 60)))" \
   "SELECT toString((sum(messages), toUnixTimestamp(min(hour)))) FROM $DB.endpoint_metrics_lean_1h WHERE service = 'smoke-delta'=(9,$H)" \
   "SELECT toString((count(), sum(messages), toUnixTimestamp(min(t)))) FROM $DB.endpoint_counters WHERE service = 'smoke-long'=(1,7,$H)"
-poll sql smoke-clickstack "SELECT count() FROM $DB.otel_logs WHERE EventName = 'hud.forensic' AND ServiceName = 'smoke'=1"
+poll sql smoke-clickstack "SELECT (count(), any(env), any(deployment), any(flow), any(forensic_type), any(fingerprint)) FROM $DB.otel_logs WHERE EventName = 'hud.forensic' AND ServiceName = 'smoke'=(1,'smoke-env','d1','http|/x|get','error','fp')"
 
 echo "--- feature flags: two combinations (about 0.1 s and 2 s), an overflow and runs without flags stay separate rows in the endpoint tables, and the flow dashboard's 'By feature flag' query reads them"
 FLAGS_RESOURCE='{"attributes":[{"key":"service.name","value":{"stringValue":"smoke-flags"}},{"key":"service.instance.id","value":{"stringValue":"pod-f"}},

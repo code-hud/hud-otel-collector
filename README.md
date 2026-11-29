@@ -146,6 +146,19 @@ out freely: it only batches the inserts.
 | `function_metrics_lean_1h` | hour | function, file, flow, deployment |
 | `endpoints` | | every service (with `flow = ''`, from its process metrics) and flow seen in the last 180 days (the dashboards' selectors) |
 | `functions` | | every function seen in the last 180 days, with its flow (the dashboards' selectors) |
+| `deployments` | | every deployment (`deployment.id`) of a service seen in the last 365 days: its first session's start (from `process.uptime`) and last report |
+| `function_versions` | | every function version (`content_hash`, per function and file) seen in the last 180 days: its first and last call and the deployment of its first call |
+
+The deployment columns come from the `deployment.id` resource attribute. The SDK doesn't set it from
+`HUD_DEPLOYMENT_ID` (or `deploymentId`), so the app sets it too, with the same value:
+`OTEL_RESOURCE_ATTRIBUTES=deployment.id=<commit sha>` (or `HUD_OTLP_RESOURCE_ATTRIBUTES`, or `otlp.resourceAttributes`).
+Without it `deployment` is empty, `deployments` has no row and `function_versions.first_deployment` is empty.
+
+`otel_logs` (`0001_init.sql`) also keeps the forensics' keys as columns: `env`, `deployment`, `flow`
+(`code.flow.name`), `forensic_type` and `fingerprint`, so a query filters or joins on them (e.g. with `endpoints` on
+env, service and flow) without reading the attribute maps. It is sorted by `(env, 5-minute bucket, ServiceName,
+flow, Timestamp)`. ClickStack's `__hdx_materialized_*` columns are there under plain names too
+(`k8s_pod_name`, `session_id`, ...).
 
 Each fine table is filled by one view over one `otel_metrics_*` table: the exporter inserts sums, histograms and
 gauges separately, so a table fed from two would get a half-empty row from each. Endpoints and functions therefore
