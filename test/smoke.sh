@@ -246,7 +246,9 @@ curl -sf -X POST localhost:14319/v1/metrics -H 'Content-Type: application/json' 
 EOF
 curl -sf -X POST localhost:14319/v1/logs -H 'Content-Type: application/json' -d @- >/dev/null <<EOF
 {"resourceLogs":[{"resource":$RESOURCE,"scopeLogs":[{"logRecords":[
-  {"timeUnixNano":"$((BASE * 1000000000))","eventName":"hud.forensic","severityText":"ERROR","body":{"stringValue":"{}"}}]}]}]}
+  {"timeUnixNano":"$((BASE * 1000000000))","eventName":"hud.forensic","severityText":"ERROR","body":{"stringValue":"{}"},
+   "attributes":[{"key":"code.flow.name","value":{"stringValue":"http|/x|get"}},{"key":"hud.forensic.type","value":{"stringValue":"error"}},
+   {"key":"issue.fingerprint","value":{"stringValue":"fp"}}]}]}]}]}
 EOF
 
 # As the admin: the setup creates no read user.
@@ -304,7 +306,7 @@ poll sql smoke-clickstack \
   "SELECT toString((count(), sum(calls), toUnixTimestamp(min(t)))) FROM $DB.function_counters WHERE service = 'smoke-delta'=(1,9,$((H + 60)))" \
   "SELECT toString((sum(messages), toUnixTimestamp(min(hour)))) FROM $DB.endpoint_metrics_lean_1h WHERE service = 'smoke-delta'=(9,$H)" \
   "SELECT toString((count(), sum(messages), toUnixTimestamp(min(t)))) FROM $DB.endpoint_counters WHERE service = 'smoke-long'=(1,7,$H)"
-poll sql smoke-clickstack "SELECT count() FROM $DB.otel_logs WHERE EventName = 'hud.forensic' AND ServiceName = 'smoke'=1"
+poll sql smoke-clickstack "SELECT (count(), any(\`__hdx_materialized_code.flow.name\`), any(\`__hdx_materialized_hud.forensic.type\`), any(\`__hdx_materialized_issue.fingerprint\`)) FROM $DB.otel_logs WHERE EventName = 'hud.forensic' AND ServiceName = 'smoke'=(1,'http|/x|get','error','fp')"
 
 echo "--- feature flags: two combinations (about 0.1 s and 2 s), an overflow and runs without flags stay separate rows in the endpoint tables, and the flow dashboard's 'By feature flag' query reads them"
 FLAGS_RESOURCE='{"attributes":[{"key":"service.name","value":{"stringValue":"smoke-flags"}},{"key":"service.instance.id","value":{"stringValue":"pod-f"}},

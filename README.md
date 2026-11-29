@@ -154,6 +154,10 @@ The deployment columns come from the `deployment.id` resource attribute. The SDK
 `OTEL_RESOURCE_ATTRIBUTES=deployment.id=<commit sha>` (or `HUD_OTLP_RESOURCE_ATTRIBUTES`, or `otlp.resourceAttributes`).
 Without it `deployment` is empty, `deployments` has no row and `function_versions.first_deployment` is empty.
 
+`otel_logs` also keeps the forensics' `code.flow.name`, `hud.forensic.type` and `issue.fingerprint` attributes as
+columns (`` `__hdx_materialized_code.flow.name` `` and so on, `0006_otel_logs_forensic_columns.sql`), so a query
+filters or joins on them (e.g. with `endpoints` on env, service and flow) without reading `LogAttributes`.
+
 Each fine table is filled by one view over one `otel_metrics_*` table: the exporter inserts sums, histograms and
 gauges separately, so a table fed from two would get a half-empty row from each. Endpoints and functions therefore
 have a durations table (`_durations`) and a counters table (`_counters`), and the collector turns the process memory
