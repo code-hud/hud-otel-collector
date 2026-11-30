@@ -31,7 +31,7 @@ TLS_DIR=$(mktemp -d)
 
 echo "--- components"
 components=$(docker run --rm "$IMAGE" components)
-for c in otlp batch filter transform delta_to_cumulative interval prometheus_remote_write sigv4auth clickhouse basicauth; do
+for c in otlp batch filter transform delta_to_cumulative interval prometheus_remote_write sigv4auth clickhouse basic_auth; do
   grep -q "name: $c\$" <<<"$components" || { echo "missing component: $c"; exit 1; }
 done
 

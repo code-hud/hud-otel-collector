@@ -9,7 +9,7 @@ It is not a fork: `manifest.yaml` lists upstream modules at pinned versions, and
 | Receivers | `otlp` |
 | Processors | `transform`, `deltatocumulative`, `interval`, `memory_limiter`, `batch` |
 | Exporters | `prometheusremotewrite`, `clickhouse`, `otlphttp`, `debug` |
-| Extensions | `sigv4auth`, `basicauth`, `health_check` |
+| Extensions | `sigv4auth`, `basic_auth`, `health_check` |
 
 Every config written for this distribution also runs on `otel/opentelemetry-collector-contrib`, which is the fallback.
 
