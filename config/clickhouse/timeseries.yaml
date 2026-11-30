@@ -5,7 +5,7 @@
 # Unlike the SQL pipeline this one keeps state: delta_to_cumulative sums each pod's deltas, so a pod's metrics must keep
 # reaching the same replica (one replica, or routing by pod), or replicas write conflicting samples of one series.
 extensions:
-  basicauth/clickhouse:
+  basic_auth/clickhouse:
     client_auth:
       username: ${env:CLICKHOUSE_USER}
       password: ${env:CLICKHOUSE_PASSWORD}
@@ -28,7 +28,7 @@ exporters:
   prometheus_remote_write:
     endpoint: ${env:CLICKHOUSE_ENDPOINT}/prometheus/api/v1/write?database=${env:HUD_CLICKHOUSE_DATABASE:-hud_otel}_promql&table=metrics
     auth:
-      authenticator: basicauth/clickhouse
+      authenticator: basic_auth/clickhouse
     # Every resource attribute (environment, deployment, ...) becomes a label, as the SQL tables keep them; service.*
     # already are job and instance. So target_info would add nothing.
     resource_constant_labels:
@@ -39,7 +39,7 @@ exporters:
       insecure_skip_verify: ${env:CLICKHOUSE_TLS_INSECURE_SKIP_VERIFY:-false}
 
 service:
-  extensions: [health_check, basicauth/clickhouse]
+  extensions: [health_check, basic_auth/clickhouse]
   pipelines:
     metrics/timeseries:
       receivers: [otlp]
