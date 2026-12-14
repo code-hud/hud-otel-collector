@@ -36,7 +36,7 @@ jobs:
           git tag "$tag" && git push origin "$tag"
 
       - if: steps.tag.outputs.skip != 'true'
-        run: echo "OCB_VERSION=$(awk '/collector\/receiver\/otlpreceiver/ {print $4}' manifest.yaml)" >>"$GITHUB_ENV"
+        run: echo "OCB_VERSION=v$(awk '$1 == "version:" {print $2; exit}' manifest.yaml)" >>"$GITHUB_ENV"
       - if: steps.tag.outputs.skip != 'true'
         uses: actions/setup-go@v7
         with:
