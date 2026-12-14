@@ -1,4 +1,5 @@
-OCB_VERSION ?= $(shell awk '/collector\/receiver\/otlpreceiver/ {print $$4}' manifest.yaml)
+# ponytail: otlpreceiver's gomod version can be v1.x while cmd/builder stays on the contrib train (v0.167.0).
+OCB_VERSION ?= v$(shell awk '$$1 == "version:" {print $$2; exit}' manifest.yaml)
 GO_IMAGE ?= golang:1.26
 IMAGE ?= hud-otelcol:dev
 ARCH ?= $(shell docker version --format '{{.Server.Arch}}')
