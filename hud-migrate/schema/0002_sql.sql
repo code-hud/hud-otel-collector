@@ -59,7 +59,7 @@
 -- sorted by key and joined with ',' ('fast_path=false,new_checkout=true'), '__hud_other__' (the SDK's overflow key) on
 -- overflow, and '' without flags. These keys stay out of attributes. The SDK sends at most 16 combinations per flow, so
 -- a flow has at most 17 times the rows; it puts flags on flow series only, so process and function tables have none.
--- ponytail: a flag key holding ',' or '=' can make two combinations the same string; the SDK doesn't forbid them.
+-- A flag key holding ',' or '=' can make two combinations the same string; the SDK doesn't forbid them.
 
 -- The exporter's metric tables as its create_schema makes them (clickhouseexporter v0.165.0), keeping 3 days. Only
 -- the metrics below go on to the tables after them; summaries and classic histograms (none from the SDK) stay here.
